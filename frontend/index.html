@@ -7,7 +7,18 @@
   <meta name="color-scheme" content="light dark">
   <meta name="description" content="Demo that estimates stress from 60 seconds of wearable signals and shows why, using SHAP explanations.">
   <title>Stress Level Detector</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b5f66'/%3E%3Cpath d='M3 17h6l3-8 5 15 3-9 2 2h7' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1a1d" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Stress Level Detector">
+  <meta property="og:description" content="Move 11 wearable-signal sliders and see the predicted stress level and the reasons why. Demo on synthetic data.">
+  <meta property="og:image" content="https://stress-detector-web.onrender.com/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Stress Level Detector: wearable signals in, stress level and the reasons out">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
   <script src="theme.js"></script>
 </head>
@@ -82,7 +93,11 @@
               <div id="scenarios" class="seg" role="group" aria-labelledby="scenario-label"></div>
               <span id="scenario-note" class="fine" aria-live="polite">Custom values.</span>
             </div>
-            <p class="hint">Move a slider and the answer updates. The small dots under each slider show where a typical Low, Medium and High window sits.</p>
+            <p class="hint">Move a slider, or click its number and type an exact value. The dots show where typical Low, Medium and High windows sit; the ringed one is closest to your value.</p>
+            <div class="cue">
+              <span id="key" class="key" aria-hidden="true"><span class="key-title">Typical window:</span></span>
+              <span id="cue-text" class="cue-text"></span>
+            </div>
             <div id="sliders"></div>
             <button id="mini" class="mini" type="button" data-tone="calm" aria-label="Jump to the full result">
               <span id="mini-state" class="mini-state">...</span><span id="mini-pct" class="mini-pct"></span><span class="mini-go">Details</span>
@@ -92,7 +107,7 @@
           <aside id="result" class="card result" aria-labelledby="res-title" data-tone="calm">
             <h2 id="res-title" class="sr-only">Result</h2>
             <div class="gauge-wrap">
-              <svg id="gauge" class="gauge" viewBox="0 0 200 112" role="img" aria-label="Stress probability gauge">
+              <svg id="gauge" class="gauge" viewBox="0 0 200 108" role="img" aria-label="Stress meter">
                 <defs>
                   <linearGradient id="gg" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="186" y2="0">
                     <stop offset="0" class="gs0"/><stop offset="0.5" class="gs1"/><stop offset="1" class="gs2"/>
@@ -102,13 +117,15 @@
                 <path id="g-val" class="g-val" d="M14 100A86 86 0 0 1 186 100"/>
                 <circle id="g-knob" class="g-knob" r="7" cx="14" cy="100"/>
               </svg>
-              <div class="gauge-read"><b id="g-pct">0%</b><span id="g-label">Stress probability</span></div>
+              <div class="gauge-read">
+                <div id="pred-name" class="state">...</div>
+                <div id="pred-conf" class="conf"></div>
+              </div>
             </div>
-            <div id="pred-name" class="state">...</div>
-            <div id="pred-conf" class="conf"></div>
+            <div id="zones" class="zones" aria-hidden="true"></div>
 
-            <canvas id="ecg" class="ecg" height="64" role="img" aria-label="Illustrative heart trace drawn from the heart-rate and variability sliders"></canvas>
-            <p class="fine ecg-note">Drawn from the heart-rate and HRV sliders. An illustration, not a recording.</p>
+            <canvas id="ecg" class="ecg" height="52" role="img" aria-label="Illustrative heart trace drawn from the heart-rate and variability sliders"></canvas>
+            <p class="fine ecg-note">Illustrative trace from your heart-rate sliders.</p>
 
             <div id="proba-bars" class="probs"></div>
             <div id="advice" class="advice"></div>
@@ -155,7 +172,7 @@
         <div id="replay-stats" class="stats">
           <div class="stat"><span class="label">Windows</span><b id="rp-windows">-</b></div>
           <div class="stat"><span class="label">Recorded high-stress windows</span><b id="rp-stress">-</b></div>
-          <div class="stat"><span class="label">Right now</span><b id="rp-now">-</b></div>
+          <div class="stat"><span class="label">Right now</span><b id="rp-now">-</b><span id="rp-now-sub" class="sub"></span></div>
           <div class="stat"><span class="label">Match with recorded label</span><b id="rp-match">-</b></div>
         </div>
 
@@ -198,6 +215,8 @@
             <dd>A score that counts the three classes equally, so a model cannot look good by only getting the biggest class right.</dd>
             <dt>Subject-wise cross-validation</dt>
             <dd>The data is split by person. The model is tested on people it never trained on, otherwise it could just recognise a person instead of stress.</dd>
+            <dt>Stress meter (Live check)</dt>
+            <dd>One position that blends the three class probabilities: all Low sits at the left end, all High at the right end, and a confident Medium sits in the middle.</dd>
             <dt>Majority baseline</dt>
             <dd>A model that always guesses the most common class. Anything useful must beat it.</dd>
           </dl>

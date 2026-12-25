@@ -44,6 +44,7 @@ let lastAnnounced = null;
 const values = {};    // current slider values, sent to /predict and /explain
 const recent = [];   // recent predictions, for the small chart
 const probRows = {};
+const dotsOf = {};   // feature name -> its typical-value dots, used for the "closest" ring
 
 // ---------------------------------------------------------------- helpers
 function el(tag, cls, text) {
@@ -119,6 +120,7 @@ const postImage = async (path, body) =>
 async function showImage(img, fetcher) {
   const mine = (img._seq = (img._seq || 0) + 1);
   img.classList.add("loading");
+  img.parentElement.classList.add("is-loading");
   try {
     const url = await fetcher();
     if (mine !== img._seq) { URL.revokeObjectURL(url); return; }
@@ -129,7 +131,7 @@ async function showImage(img, fetcher) {
   } catch (e) {
     if (mine === img._seq) showError(e.message, img.id);
   }
-  if (mine === img._seq) img.classList.remove("loading");
+  if (mine === img._seq) { img.classList.remove("loading"); img.parentElement.classList.remove("is-loading"); }
 }
 
 async function copyText(text) {
@@ -214,11 +216,58 @@ lightbox.addEventListener("click", (e) => { if (e.target === lightbox) lightbox.
 
 // ---------------------------------------------------------------- live check: sliders
 function setValue(f, v) {
-  values[f.name] = Number(v);
-  $("out-" + f.name).textContent = fmt(Number(v));
+  v = Number(v);
+  values[f.name] = v;
+  const num = $("num-" + f.name);
+  if (document.activeElement !== num) num.value = fmt(v);  // do not rewrite what the person is typing
   const input = $("in-" + f.name);
-  input.style.setProperty("--fill", ((Number(v) - f.min) / (f.max - f.min)) * 100 + "%");
-  input.setAttribute("aria-valuetext", fmt(Number(v)));
+  input.style.setProperty("--fill", ((v - f.min) / (f.max - f.min)) * 100 + "%");
+  input.setAttribute("aria-valuetext", fmt(v));
+  markNearest(f);
+  updateCue();
+}
+
+// Which typical window (Low, Medium or High) is this value closest to? A plain description of the sliders, not the model's answer.
+function nearestClass(f, v) {
+  let best = null, bd = Infinity;
+  for (const d of dotsOf[f.name] || []) {
+    const dist = Math.abs(v - d.m);
+    if (dist < bd) { bd = dist; best = d.name; }
+  }
+  return best;
+}
+function markNearest(f) {
+  const near = nearestClass(f, values[f.name]);
+  (dotsOf[f.name] || []).forEach((d) => d.el.classList.toggle("near", d.name === near));
+}
+function updateCue() {
+  if (!meta) return;
+  const counts = {};
+  let total = 0;
+  meta.features.forEach((f) => {
+    if (!Number.isFinite(values[f.name])) return;
+    const n = nearestClass(f, values[f.name]);
+    if (n) { counts[n] = (counts[n] || 0) + 1; total++; }
+  });
+  const box = $("cue-text");
+  box.replaceChildren();
+  if (!total) return;
+  const top = Object.entries(counts).sort((x, y) => y[1] - x[1]);
+  if (top.length > 1 && top[0][1] === top[1][1]) {
+    box.textContent = `Your signals are split between typical ${top[0][0]} and ${top[1][0]} windows.`;
+    return;
+  }
+  const b = el("b", "", top[0][0]);
+  b.dataset.tone = toneOf(top[0][0]);
+  box.append(`${top[0][1]} of ${total} signals are closest to a typical `, b, " window.");
+}
+function buildKey() {
+  meta.class_names.forEach((n) => {
+    const s = el("span");
+    s.dataset.tone = toneOf(n);
+    s.append(el("i"), document.createTextNode(n));
+    $("key").append(s);
+  });
 }
 
 function groupIcon(path) {
@@ -231,12 +280,28 @@ function buildSlider(f) {
   const wrap = el("div", "slider");
   const top = el("div", "s-top");
   const left = el("div", "s-left");
+  const right = el("div", "s-right");   // the info button and the typed value stay together, so a long label can wrap on its own
   const label = el("label", "", f.label);
   label.htmlFor = "in-" + f.name;
   left.append(label);
-  const out = el("output");
-  out.id = "out-" + f.name;
-  out.setAttribute("for", "in-" + f.name);
+  // the number can be typed as well as dragged: sliders are hard to set to an exact value, especially on a phone
+  const num = document.createElement("input");
+  num.type = "number";
+  num.id = "num-" + f.name;
+  num.className = "num-in";
+  num.min = f.min; num.max = f.max; num.step = f.step;
+  num.inputMode = "decimal";
+  num.setAttribute("aria-label", `${f.label}, exact value`);
+  num.addEventListener("change", () => {
+    const typed = parseFloat(num.value);
+    if (!Number.isFinite(typed)) { num.value = fmt(values[f.name]); return; }
+    const range = $("in-" + f.name);
+    range.value = clamp(typed, f.min, f.max);  // the slider keeps it inside its range and on its step
+    setScenario(null);
+    setValue(f, range.value);
+    num.value = fmt(values[f.name]);           // show what was really used (Enter keeps the box focused)
+    refreshLive();
+  });
   const hintText = HINTS[f.name];
   if (hintText) {
     const info = el("button", "info", "i");
@@ -249,9 +314,10 @@ function buildSlider(f) {
       hint.hidden = !hint.hidden;
       info.setAttribute("aria-expanded", String(!hint.hidden));
     });
-    left.append(info);
+    right.append(info);
   }
-  top.append(left, out);
+  right.append(num);
+  top.append(left, right);
 
   const track = el("div", "track");
   const input = document.createElement("input");
@@ -265,6 +331,7 @@ function buildSlider(f) {
   });
   const dots = el("div", "dots");
   dots.setAttribute("aria-hidden", "true");
+  dotsOf[f.name] = [];
   meta.class_names.forEach((n) => {
     const m = meta.class_medians[n] && meta.class_medians[n][f.name];
     if (!Number.isFinite(m)) return;
@@ -273,6 +340,8 @@ function buildSlider(f) {
     d.title = `Typical ${n}: ${fmt(m)}`;
     d.style.setProperty("--p", clamp((m - f.min) / (f.max - f.min), 0, 1));
     dots.append(d);
+    d.dataset.cls = n;
+    dotsOf[f.name].push({ el: d, name: n, m });
   });
   track.append(input, dots);
   wrap.append(top);
@@ -408,10 +477,17 @@ function buildResult() {
     box.append(row);
     probRows[n] = { fill, num };
   });
-  $("g-label").textContent = `${meta.stress_class} probability`;
+  // only the two ends: the middle label would sit right under the confidence text
+  [meta.class_names[0], meta.class_names[meta.class_names.length - 1]].forEach((n) => $("zones").append(el("span", "", n)));
 }
 
-// Gauge: a half circle whose arc grows with the stress probability.
+// Where on the meter: the three class probabilities blended into one position (first class = left end, last class = right end).
+function levelOf(r) {
+  const k = meta.class_names.length - 1;
+  return k > 0 ? meta.class_names.reduce((sum, n, i) => sum + (r.probabilities[n] || 0) * (i / k), 0) : 0;
+}
+
+// Meter: a half circle whose arc grows from the Low end to the High end.
 const GAUGE_R = 86;
 const GAUGE_LEN = Math.PI * GAUGE_R;  // length of the half-circle arc
 let gaugeP = 0, gaugeRaf = 0;
@@ -422,7 +498,6 @@ function drawGauge(p) {
   const th = Math.PI * (1 - p);
   $("g-knob").setAttribute("cx", (100 + GAUGE_R * Math.cos(th)).toFixed(2));
   $("g-knob").setAttribute("cy", (100 - GAUGE_R * Math.sin(th)).toFixed(2));
-  $("g-pct").textContent = pct(p);
 }
 function tweenGauge(target) {
   cancelAnimationFrame(gaugeRaf);
@@ -443,9 +518,11 @@ function renderPrediction(r) {
   $("pred-conf").textContent = `Model confidence ${pct(r.confidence)}`;
   $("mini").dataset.tone = tone;
   $("mini-state").textContent = r.predicted;
-  $("mini-pct").textContent = `${pct(r.stress_probability)} ${meta.stress_class}`;
-  $("gauge").setAttribute("aria-label", `${meta.stress_class} probability ${pct(r.stress_probability)}`);
-  tweenGauge(r.stress_probability);
+  $("mini-pct").textContent = `Confidence ${pct(r.confidence)}`;
+  const level = clamp(levelOf(r), 0, 1);
+  $("gauge").dataset.level = level.toFixed(3);
+  $("gauge").setAttribute("aria-label", `Stress meter: ${r.predicted}. Confidence ${pct(r.confidence)}.`);
+  tweenGauge(level);
   meta.class_names.forEach((n) => {
     const p = r.probabilities[n] || 0;
     probRows[n].fill.style.width = (p < 0.005 ? 0 : p * 100) + "%";  // no hairline sliver for a 0% bar
@@ -472,10 +549,15 @@ function renderPrediction(r) {
 let predictSeq = 0;
 const refreshPrediction = debounce(async () => {
   const seq = ++predictSeq;
+  const slow = setTimeout(() => $("result").classList.add("busy"), 250);  // only if the answer is slow
   try {
     const r = await postJSON("/predict", { features: values });
     if (seq === predictSeq) { renderPrediction(r); clearError("predict"); }
   } catch (e) { if (seq === predictSeq) showError(e.message, "predict"); }
+  finally {
+    clearTimeout(slow);
+    if (seq === predictSeq) $("result").classList.remove("busy");
+  }
 }, 150);
 const refreshExplanation = debounce(
   () => showImage($("shap-img"), () => postImage("/explain", { features: values })), 500);
@@ -512,7 +594,7 @@ $("clear-hist").addEventListener("click", () => { recent.length = 0; renderSpark
 
 // ---------------------------------------------------------------- live check: heart trace (an illustration)
 // Beats come at the heart rate from the slider, and their spacing wobbles by about the HRV (RMSSD) slider.
-const ecg = { c: $("ecg"), ctx: null, w: 0, h: 64, bpm: 76, rmssd: 40, beats: [], t0: performance.now(), seed: 7, color: "#0b5f66" };
+const ecg = { c: $("ecg"), ctx: null, w: 0, h: 52, bpm: 76, rmssd: 40, beats: [], t0: performance.now(), seed: 7, color: "#0b5f66" };
 const ECG_PPS = 90;  // pixels per second
 function ecgRand() { ecg.seed = (ecg.seed * 16807) % 2147483647; return ecg.seed / 2147483647; }
 const ecgNow = () => (REDUCED ? 6 : (performance.now() - ecg.t0) / 1000);
@@ -687,7 +769,8 @@ function setStep(k) {
   step = k;
   const i = k - 1;
   $("step-label").textContent = `window ${replay.t[i]} (${k} of ${replay.t.length})`;
-  $("rp-now").textContent = `P(${meta.stress_class}) ${pct(replay.stress_probability[i])}, recorded ` +
+  $("rp-now").textContent = pct(replay.stress_probability[i]);
+  $("rp-now-sub").textContent = `chance of ${meta.stress_class}, recorded: ` +
     (replay.actual_stress[i] ? meta.stress_class : "not " + meta.stress_class);
   drawChart();
   refreshCam();
@@ -932,6 +1015,7 @@ function boot() {
     $("banner").hidden = false;
   }
   buildScenarios();
+  buildKey();
   buildSliders();
   buildResult();
   drawGauge(0);
