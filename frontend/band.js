@@ -26,6 +26,17 @@ const band = {
 const bandProbRows = {};
 let bandGaugeP = 0, bandGaugeRaf = 0;
 
+const CALM_S = 120;                  // how long the calm recording runs
+const CALM_KEY = "stress.calm.v1";   // where the calm is kept in this browser
+const CALM_BAD_CONTACT_MS = 8000;    // off the skin for this long cancels a recording
+const calm = {
+  real: null,    // {features, at, windows, steady}: recorded with a real band, kept in localStorage
+  sim: null,     // the same, recorded with the simulated band: memory only
+  rec: null,     // a recording in progress: {t0, mode, beats, bad}
+  use: true,     // compare readings with the calm
+  note: null,    // {kind, text}: the last thing worth telling the person
+};
+
 const heartModelOk = () => !!(meta && meta.heart && meta.heart.available);
 
 // ---------------------------------------------------------------- messages and buttons
@@ -50,6 +61,7 @@ function bandUi() {
   badge.hidden = !on;
   badge.textContent = band.mode === "sim" ? "Simulated, not you" : band.deviceName ? `Live: ${band.deviceName}` : "Live";
   badge.dataset.kind = band.mode === "sim" ? "sim" : "live";
+  calmUi();
 }
 
 function bleSupportText() {
@@ -79,6 +91,7 @@ function bandBegin(mode) {
     noModel: !heartModelOk(), stopping: false, reconnecting: false, simLast: [],
   });
   band.predSeq++;    // an answer still on its way from an earlier run must not land in this one
+  calm.note = null;  // what the calm block said about an earlier run is old news
   clearError("band");
   bandNeutral("Waiting");
   bandUi();
@@ -103,6 +116,7 @@ function bandStop(text, kind = "info") {
   band.status = null; band.reconnecting = false; band.connecting = false; band.predicting = false;
   band.predSeq++;
   releaseWake();
+  if (calm.rec) { calm.rec = null; calm.note = { kind: "warn", text: "Recording stopped because the band was disconnected. Nothing was saved." }; }
   $("b-hr").textContent = "--";
   $("b-hr").classList.add("empty");
   bandUi();
@@ -230,6 +244,7 @@ function bandIngest(s, tMs) {
     b.t = Math.max(b.t, lastT + 1);   // keep them in order
     lastT = b.t;
     band.beats.push(b);
+    if (calm.rec) calm.rec.beats.push(b);
   }
   const end = band.beats.length ? band.beats[band.beats.length - 1].t : tMs;
   while (band.beats.length && band.beats[0].t < end - (Hrv.WINDOW_S + 10) * 1000) band.beats.shift();
@@ -251,6 +266,7 @@ function bandTick() {
   const now = Date.now();
   const a = Hrv.analyze(band.beats);
   const stale = band.lastDataAt > 0 && now - band.lastDataAt > STALE_AFTER_MS;
+  if (calm.rec) calmTick(now, stale);
 
   const hrText = band.lastHr && !stale && band.contact !== false ? String(band.lastHr) : "--";
   $("b-hr").textContent = hrText;
@@ -289,12 +305,13 @@ function bandTick() {
 async function bandPredict(a) {
   const seq = ++band.predSeq;
   band.predicting = true;
-  const f = a.features;
+  const base = calmActive();   // the person's own calm, if there is one and it is switched on
+  const f = base ? Hrv.adjust(a.features, base, calmRef()) : a.features;
   try {
     const r = await postJSON("/predict_heart", { features: { hr_mean: f.hr_mean, hr_std: f.hr_std, rmssd: f.rmssd, sdnn: f.sdnn } });
     if (seq !== band.predSeq || !band.mode) return;
     clearError("band");
-    renderBand(smoothBand(r), a);
+    renderBand(smoothBand(r), a, base);
   } catch (e) {
     if (seq !== band.predSeq) return;
     if (/^(404|405|501)\b/.test(e.message)) band.noModel = true;   // an older server without the heart-band model
@@ -340,6 +357,7 @@ function bandNeutral(word) {
   $("b-gauge").removeAttribute("data-level");
   $("b-gauge").setAttribute("aria-label", "Stress meter from the band: no reading yet");
   $("b-basis").textContent = "Your reading appears after 30 seconds of heartbeats.";
+  $("b-vs").hidden = true;
   $("b-advice").textContent = "Wear the band snugly and sit still for the first minute.";
   Object.values(bandProbRows).forEach((r) => { r.fill.style.width = "0%"; r.num.textContent = "-"; });
   cancelAnimationFrame(bandGaugeRaf);
@@ -347,7 +365,7 @@ function bandNeutral(word) {
   renderBandSpark();
 }
 
-function renderBand(r, a) {
+function renderBand(r, a, base) {
   const tone = toneOf(r.predicted);
   $("band-result").dataset.tone = tone;
   $("b-state").textContent = r.predicted;
@@ -365,6 +383,12 @@ function renderBand(r, a) {
   $("b-basis").textContent = a.spanS < Hrv.WINDOW_S - 2
     ? `Early estimate: based on the first ${Math.round(a.spanS)} seconds.`
     : "Based on the last 60 seconds.";
+  const vs = $("b-vs");
+  vs.hidden = !base;
+  if (base) {
+    const c = Hrv.change(a.features, base);
+    vs.textContent = `Compared with your own calm: heart rate ${signed(c.bpm)} bpm, RMSSD ${signed(c.rmssdPct)}%.`;
+  }
   $("b-advice").textContent = r.predicted === meta.stress_class
     ? "Stress pattern in your last minute. Try two minutes of slow breathing (in for 4 s, hold 7 s, out for 8 s) and watch the meter and your HRV."
     : tone === "mid"
@@ -463,6 +487,160 @@ function bandRedraw() {
   if (band.mode) renderBandSpark();
 }
 
+// ---------------------------------------------------------------- my calm (a personal baseline)
+// Two calm minutes are recorded once. Every later reading is moved so that this calm counts as the model's typical Low window
+// (Hrv.adjust), and the page shows how far the reading is from it. The calm is kept only in this browser (localStorage) and never
+// goes to the server, which still gets just the four (shifted) numbers per reading. A calm recorded with the simulated band lives
+// in memory only and is used only by simulated runs, so a made-up calm can never end up steering a real band.
+const calmRef = () => {
+  const m = meta && meta.class_medians && meta.class_medians[meta.class_names[0]];   // the demo data's typical Low window
+  return m && Hrv.FEATURES.every((k) => Number.isFinite(m[k])) ? m : null;
+};
+const calmSlot = () => (band.mode === "sim" ? calm.sim : calm.real);
+const calmActive = () => { const s = calmSlot(); return s && calm.use && calmRef() ? s.features : null; };
+const signed = (v) => { const n = Math.round(v); return n === 0 ? "0" : (n > 0 ? "+" : "\u2212") + Math.abs(n); };
+
+function calmLoad() {
+  try {
+    const raw = localStorage.getItem(CALM_KEY);
+    if (!raw) return;
+    const o = JSON.parse(raw);
+    if (o && o.v === 1 && Number.isFinite(o.at) && Hrv.baselineValid(o.features)) {
+      calm.real = { features: Object.fromEntries(Hrv.FEATURES.map((k) => [k, o.features[k]])), at: o.at, windows: Number(o.windows) || 0, steady: o.steady !== false };
+      calm.use = o.use !== false;
+    } else localStorage.removeItem(CALM_KEY);
+  } catch (_) {
+    try { localStorage.removeItem(CALM_KEY); } catch (__) { /* storage is blocked: start without a calm */ }
+  }
+}
+
+function calmSave() {
+  try {
+    if (calm.real) {
+      localStorage.setItem(CALM_KEY, JSON.stringify({ v: 1, at: calm.real.at, features: calm.real.features, windows: calm.real.windows, steady: calm.real.steady, use: calm.use }));
+    } else localStorage.removeItem(CALM_KEY);
+    return true;
+  } catch (_) { return false; }
+}
+
+// Something changed in which calm is used (or whether): start the meter's memory fresh, so readings from before do not mix in.
+function calmChanged() {
+  band.smooth = null; band.levels = []; band.lastPredictAt = 0; band.predicting = false;
+  band.predSeq++;   // an answer on its way was worked out with the old setting
+  if (!calmActive()) $("b-vs").hidden = true;
+  renderBandSpark();
+  calmUi();
+}
+
+function calmBlocker() {
+  if (!band.mode) return "Connect your band (or the simulated one) first, then record.";
+  if (!heartModelOk() || !calmRef()) return "This server has no heart-band model, so there is nothing to compare with.";
+  if (!band.lastDataAt || Date.now() - band.lastDataAt > STALE_AFTER_MS || band.contact === false) {
+    return "No clean heartbeats are coming in yet. Wait until your heart rate shows, then try again.";
+  }
+  if (band.mode === "ble" && !band.sawRR) return "This band sends no time between beats, so your calm cannot be measured.";
+  return "";
+}
+
+function calmStart() {
+  if (calm.rec) return;
+  const why = calmBlocker();
+  if (why) { calm.note = { kind: "warn", text: why }; calmUi(); return; }
+  calm.rec = { t0: Date.now(), mode: band.mode, beats: [], bad: 0 };
+  calm.note = null;
+  calmUi();
+}
+
+function calmCancel(text, kind = "warn") {
+  calm.rec = null;
+  calm.note = text ? { kind, text } : null;
+  calmUi();
+}
+
+// Once a second while recording (from bandTick).
+function calmTick(now, stale) {
+  const rec = calm.rec;
+  if (band.contact === false) rec.bad = rec.bad || now; else rec.bad = 0;
+  if (stale || (rec.bad && now - rec.bad > CALM_BAD_CONTACT_MS)) {
+    calmCancel("Recording stopped: the band stopped sending clean heartbeats. Check that it touches your skin, then try again.");
+    return;
+  }
+  const left = CALM_S - (now - rec.t0) / 1000;
+  if (left <= 0) calmFinish(); else calmProgress(left);
+}
+
+function calmFinish() {
+  const rec = calm.rec;
+  calm.rec = null;
+  const r = Hrv.baselineFrom(rec.beats);
+  if (!r.ok || !Hrv.baselineValid(r.features)) {
+    calm.note = { kind: "warn", text: r.reason === "gaps"
+      ? "There were too many gaps in the heartbeats (the band lost contact or signal). Nothing was saved. Please try again."
+      : "Not enough clean heartbeats were collected. Nothing was saved. Check the band and try again." };
+    calmUi();
+    return;
+  }
+  const f = {};
+  Hrv.FEATURES.forEach((k) => { f[k] = Number(r.features[k].toFixed(3)); });
+  const item = { features: f, at: Date.now(), windows: r.windows, steady: r.steady };
+  calm.use = true;
+  let kept;
+  if (rec.mode === "sim") { calm.sim = item; kept = "Simulated: used only for the simulated band, and forgotten when you close this page."; }
+  else { calm.real = item; kept = calmSave() ? "Saved on this device only." : "This browser would not save it, so it is kept only until you close this page."; }
+  let text = kept;   // the numbers are already shown above the note
+  let kind = "ok";
+  if (!r.steady) { kind = "warn"; text += " Your heart rate moved a lot while recording, so this may not be your true calm. You can record again."; }
+  else if (f.hr_mean > 100) { kind = "warn"; text += " That is a fast heart rate for resting, so you may want to record again when fully at rest."; }
+  calm.note = { kind, text };
+  calmChanged();
+}
+
+function calmProgress(left) {
+  const s = Math.max(0, Math.ceil(left));
+  $("calm-left").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
+  const p = clamp(100 * (1 - left / CALM_S), 0, 100);
+  $("calm-fill").style.width = p.toFixed(1) + "%";
+  $("calm-fill").parentElement.setAttribute("aria-valuenow", String(Math.round(p)));
+}
+
+function calmUi() {
+  const rec = calm.rec, slot = calmSlot();
+  const ready = heartModelOk() && !!calmRef();
+  $("calm-prog").hidden = !rec;
+  $("calm-record").hidden = !!rec;
+  $("calm-cancel").hidden = !rec;
+  $("calm-use-label").hidden = !!rec || !slot;
+  $("calm-delete").hidden = !!rec || !slot;
+  $("calm-record").textContent = slot ? "Record again (2 min)" : "Record my calm (2 min)";
+  $("calm-record").disabled = !band.mode || !ready;
+  $("calm-use").checked = calm.use;
+
+  const text = $("calm-text");
+  text.replaceChildren();
+  const fine = (t) => text.append(el("span", "fine", t));
+  if (rec) {
+    text.append("Recording your calm. Sit still, breathe normally, and do not talk or move your arm.");
+    calmProgress(CALM_S - (Date.now() - rec.t0) / 1000);
+  } else if (!ready) {
+    text.append("Needs the heart-band model on the server.");
+  } else if (slot) {
+    const f = slot.features;
+    text.append(`Your calm: ${Math.round(f.hr_mean)} bpm heart rate, RMSSD ${Math.round(f.rmssd)} ms.`);
+    const when = new Date(slot.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    fine(band.mode === "sim" ? `Recorded ${when} with the simulated band. Forgotten when you close this page.` : `Recorded ${when}. Kept only on this device, never sent to the server.`);
+  } else if (band.mode === "sim" && calm.real) {
+    text.append("No calm recorded for the simulated band yet.");
+    fine("Your saved calm is for your real band, so it is not used here.");
+  } else {
+    text.append("Not recorded yet. Sit still for 2 minutes once, and the meter will compare you with your own calm instead of with the made-up demo data.");
+    fine(`${band.mode ? "" : "Connect a band first. "}Kept only on this device, never sent to the server.`);
+  }
+
+  const note = $("calm-note");
+  note.hidden = !calm.note;
+  if (calm.note) { note.dataset.kind = calm.note.kind; if (note.textContent !== calm.note.text) note.textContent = calm.note.text; }
+}
+
 // ---------------------------------------------------------------- tab setup (first time it is opened)
 function buildBandSim() {
   const tones = { "Calm": "calm", "In between": "mid", "Stressed": "high" };
@@ -485,6 +663,7 @@ function buildBandSim() {
 function initBand() {
   if (band.built) { bandRedraw(); return; }
   band.built = true;
+  calmLoad();
   buildBandSim();
   meta.class_names.forEach((n) => {
     const row = el("div", "prob-row");
@@ -521,6 +700,19 @@ function initBand() {
 $("band-connect").addEventListener("click", () => bleConnect(false));
 $("band-all").addEventListener("click", () => bleConnect(true));
 $("band-sim").addEventListener("click", simStart);
+$("calm-record").addEventListener("click", calmStart);
+$("calm-cancel").addEventListener("click", () => calmCancel("Recording cancelled. Nothing was saved.", "info"));
+$("calm-use").addEventListener("change", (e) => {
+  calm.use = e.target.checked;
+  if (calm.real) calmSave();
+  calm.note = null;
+  calmChanged();
+});
+$("calm-delete").addEventListener("click", () => {
+  if (band.mode === "sim") calm.sim = null; else { calm.real = null; calmSave(); }
+  calm.note = { kind: "info", text: "Your calm was deleted." };
+  calmChanged();
+});
 $("band-stop").addEventListener("click", () => bandStop(band.mode === "sim" ? "Simulation stopped." : "Disconnected."));
 $("theme").addEventListener("click", bandRedraw);   // runs after app.js has switched the theme
 if ("ResizeObserver" in window) new ResizeObserver(() => { bandChart.w = 0; drawBandHr(); }).observe($("band-hr"));

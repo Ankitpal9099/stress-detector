@@ -3,6 +3,8 @@
 //   parseHeartRate  reads one Bluetooth "Heart Rate Measurement" packet
 //   analyze         turns the last minute of beats into the four numbers the heart-only model expects
 //   makeSim         a simulated band, for demos and for people without one
+//   baselineFrom    turns a 2-minute calm recording into the person's own calm numbers ("my calm")
+//   adjust          shifts a reading so that the person's calm lines up with the model's typical Low window
 // The feature definitions match backend/src/wesad_loader.py (_pulse_features), so a live minute is
 // measured the same way as the training minutes.
 
@@ -70,6 +72,66 @@ const Hrv = (() => {
     return { spanS, count: win.length, n: f ? f.n : 0, features: f, ready: !!f && spanS >= MIN_SPAN_S && f.n >= MIN_BEATS };
   }
 
+  // ---- "my calm": a personal baseline -------------------------------------------------------------------------------------
+  // The model learned what Low, Medium and High look like on made-up demo people. A real person's calm can sit far from that
+  // (a fit person rests at 52 bpm, someone else at 85), so a reading can say "High" for a perfectly calm minute. A calm
+  // recording fixes the starting point: the reading is moved so that the person's own calm counts as the model's typical Low.
+  const FEATURES = ["hr_mean", "hr_std", "rmssd", "sdnn"];
+  const BASELINE_STEP_S = 10;        // 60-second windows that slide by 10 s
+  const BASELINE_MIN_BEATS = 40;     // a calm minute holds 50 to 90 beats; fewer means the recording was poor
+  const BASELINE_MAX_GAP_MS = 4000;  // a longer silence inside a window (lost skin contact, lost signal) spoils that window
+  const BASELINE_LIMITS = { hr_mean: [35, 140], hr_std: [0.2, 30], rmssd: [3, 300], sdnn: [3, 300] };  // what a heart can plausibly show
+  const STEADY_RANGE_BPM = 8;        // the calm recording's average heart rate should stay within this
+
+  // Are these four numbers a usable calm? (Also used on whatever was saved earlier, which may have been tampered with.)
+  function baselineValid(b) {
+    return !!b && FEATURES.every((k) => typeof b[k] === "number" && Number.isFinite(b[k]) && b[k] >= BASELINE_LIMITS[k][0] && b[k] <= BASELINE_LIMITS[k][1]);
+  }
+
+  // beats: [{t, rr}] oldest first, covering the recording. Returns {ok, reason, features, windows, spanS, steady, hrRange}.
+  // The calm is the median of each feature over the good windows, so one restless moment does not move it.
+  function baselineFrom(beats, { windowS = WINDOW_S, stepS = BASELINE_STEP_S, minWindows = 4 } = {}) {
+    const none = (reason, spanS = 0) => ({ ok: false, reason, features: null, windows: 0, spanS, steady: false, hrRange: 0 });
+    if (!beats.length) return none("no-beats");
+    const t0 = beats[0].t, tEnd = beats[beats.length - 1].t, spanS = (tEnd - t0) / 1000;
+    if (beats.length < BASELINE_MIN_BEATS) return none("few-beats", spanS);
+    const winMs = windowS * 1000;
+    const all = [];
+    for (let start = t0; start + winMs <= tEnd + 1000; start += stepS * 1000) {
+      const win = beats.filter((b) => b.t >= start && b.t < start + winMs);
+      if (win.length < BASELINE_MIN_BEATS) continue;
+      let gap = Math.max(win[0].t - start, start + winMs - win[win.length - 1].t);
+      for (let i = 1; i < win.length; i++) gap = Math.max(gap, win[i].t - win[i - 1].t);
+      if (gap > BASELINE_MAX_GAP_MS) continue;
+      const f = features(win.map((b) => b.rr), BASELINE_MIN_BEATS);
+      if (f) all.push(f);
+    }
+    if (all.length < minWindows) return none(spanS < windowS + (minWindows - 1) * stepS - 1 ? "short" : "gaps", spanS);
+    const out = {};
+    FEATURES.forEach((k) => { out[k] = median(all.map((f) => f[k])); });
+    const hrs = all.map((f) => f.hr_mean);
+    const hrRange = Math.max(...hrs) - Math.min(...hrs);
+    return { ok: true, reason: "", features: out, windows: all.length, spanS, steady: hrRange <= STEADY_RANGE_BPM, hrRange };
+  }
+
+  // Move a reading f so that the person's calm (base) lands exactly on the model's typical Low window (ref):
+  // heart rate is shifted by the difference, the three variability numbers are scaled by the ratio (they live on a ratio scale:
+  // "half as variable" means the same thing for everybody). The scale is capped so a very odd calm cannot blow a reading up.
+  function adjust(f, base, ref) {
+    const scale = (b, r) => Math.min(4, Math.max(0.25, r / b));
+    return {
+      hr_mean: Math.min(220, Math.max(30, f.hr_mean - base.hr_mean + ref.hr_mean)),
+      hr_std: f.hr_std * scale(base.hr_std, ref.hr_std),
+      rmssd: f.rmssd * scale(base.rmssd, ref.rmssd),
+      sdnn: f.sdnn * scale(base.sdnn, ref.sdnn),
+    };
+  }
+
+  // How far a reading is from the calm, for showing to people: beats per minute, and percent for HRV.
+  function change(f, base) {
+    return { bpm: f.hr_mean - base.hr_mean, rmssdPct: (f.rmssd / base.rmssd - 1) * 100 };
+  }
+
   // ---- simulated band: beat intervals made of a base rate, two slow rhythms (about 6 and 16 per minute) and random wobble.
   // hr = beats per minute, sd = beat-to-beat wobble (ms), slow = size of the slow rhythms (ms). Tuned in tests/hrv.test.js
   // so that Calm / In between / Stressed land near the typical Low / Medium / High windows of the demo data.
@@ -105,7 +167,10 @@ const Hrv = (() => {
     };
   }
 
-  return { WINDOW_S, MIN_SPAN_S, MIN_BEATS, SIM_STATES, parseHeartRate, cleanIntervals, features, analyze, makeSim };
+  return {
+    WINDOW_S, MIN_SPAN_S, MIN_BEATS, SIM_STATES, FEATURES, BASELINE_LIMITS, STEADY_RANGE_BPM,
+    parseHeartRate, cleanIntervals, features, analyze, makeSim, baselineValid, baselineFrom, adjust, change,
+  };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = Hrv;

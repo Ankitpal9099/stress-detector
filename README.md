@@ -40,7 +40,7 @@ Details: `backend/README.md` and `frontend/README.md`.
 cd backend
 python -m pytest -q        # API and model tests (needs `python -m src.train` first)
 cd ..
-node --test tests/         # heart maths of the Heart band tab (Node 18 or newer)
+node --test tests/         # heart maths of the Heart band tab, including My calm (Node 18 or newer)
 ```
 
 ## Demo data

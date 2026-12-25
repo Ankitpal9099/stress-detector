@@ -175,6 +175,21 @@
                 <span class="fine">The heartbeat eases toward it in about 15 seconds. The meter follows within a minute.</span>
               </div>
               <p id="band-msg" class="band-msg" role="status" data-kind="info">Not connected.</p>
+              <div class="band-calm" role="group" aria-labelledby="calm-title">
+                <h3 id="calm-title">My calm</h3>
+                <p id="calm-text" class="calm-text"></p>
+                <div id="calm-prog" class="calm-prog" hidden>
+                  <div class="wake-bar" role="progressbar" aria-label="Calm recording progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="calm-fill"></div></div>
+                  <span id="calm-left" class="calm-left">2:00 left</span>
+                </div>
+                <div class="calm-actions">
+                  <button id="calm-record" class="btn small" type="button">Record my calm (2 min)</button>
+                  <button id="calm-cancel" class="btn ghost small" type="button" hidden>Cancel</button>
+                  <label id="calm-use-label" class="calm-use" hidden><input id="calm-use" type="checkbox"> Compare me with my calm</label>
+                  <button id="calm-delete" class="link" type="button" hidden>Delete</button>
+                </div>
+                <p id="calm-note" class="calm-note" role="status" data-kind="info" hidden></p>
+              </div>
               <p class="fine">Needs a band that sends the time between beats. Many chest straps do; many wrist watches send only the heart rate.</p>
             </section>
 
@@ -214,6 +229,7 @@
             </div>
             <div id="b-zones" class="zones" aria-hidden="true"></div>
             <p id="b-basis" class="fine b-basis">Your reading appears after 30 seconds of heartbeats.</p>
+            <p id="b-vs" class="fine b-vs" hidden></p>
             <div id="b-probs" class="probs"></div>
             <div id="b-advice" class="advice"></div>
             <div class="history">
@@ -228,9 +244,11 @@
           <summary>How does this work, and how far can I trust it?</summary>
           <dl>
             <dt>What happens to my heartbeats</dt>
-            <dd>Your band sends each heartbeat to this page over Bluetooth. The page keeps the last 60 seconds and works out four numbers: average heart rate, how much it moves around, and two HRV scores (RMSSD and SDNN). Every 5 seconds it sends only those four numbers to the server and gets the reading back. Heartbeats are not saved anywhere.</dd>
+            <dd>Your band sends each heartbeat to this page over Bluetooth. The page keeps the last 60 seconds and works out four numbers: average heart rate, how much it moves around, and two HRV scores (RMSSD and SDNN). Every 5 seconds it sends only those four numbers to the server and gets the reading back. Heartbeats are not saved anywhere. The only thing kept is your calm, if you choose to record it (see "My calm" below).</dd>
             <dt>How far can I trust it?</dt>
             <dd>Not far yet. The model learned from made-up demo data and sees only four heart numbers, so this is a demonstration, not a measurement of your stress. Everyone has a different resting heart rate and HRV, and coffee, exercise, poor sleep or a loose strap change them too.</dd>
+            <dt>What does "My calm" do?</dt>
+            <dd>The demo model does not know you: a fit person can rest at 52 beats a minute, someone else at 85, and the demo data would call the second one stressed. Record 2 calm minutes once (sit still, breathe normally) and the page works out your own resting heart rate and HRV. From then on, each reading is moved so that your calm counts as "Low", and you also see how far you are from it, for example "heart rate +9 bpm, RMSSD -30%". Your calm is kept only in this browser on this device. It is never sent to the server, which still gets just four numbers per reading. Switch it off or press Delete any time. It is a rough adjustment that has not been checked on real people, and a calm recorded while you were tense will make you look calmer than you are.</dd>
             <dt>What if my band only sends heart rate?</dt>
             <dd>HRV needs the time between beats. If the band does not send it, the page still shows your heart rate but cannot give a stress reading.</dd>
             <dt>Which browsers work?</dt>

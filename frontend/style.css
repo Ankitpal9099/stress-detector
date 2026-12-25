@@ -226,6 +226,24 @@ input[type="range"]:focus-visible::-moz-range-thumb { outline: 3px solid var(--f
 .band-chart { display: block; width: 100%; height: 150px; margin: 4px 0 14px; }
 .stats.band-stats { margin-bottom: 0; }
 .band-stats .stat b { font-size: 20px; }
+/* my calm (personal baseline) */
+.band-calm { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.band-calm h3 { margin: 0 0 6px; font: 650 15px var(--sans); }
+.calm-text { margin: 0 0 10px; font-size: 14px; color: var(--text); }
+.calm-text .fine { display: block; margin-top: 4px; }
+.calm-prog { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; }
+.calm-prog .wake-bar { flex: 1; margin: 0; }
+.calm-left { min-width: 7ch; text-align: right; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.calm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.calm-use { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; cursor: pointer; }
+.calm-actions .link { min-height: 36px; padding: 6px 8px; font-size: 14px; }
+.calm-actions .btn.small { min-height: 36px; }
+@media (max-width: 880px) { .calm-use, .calm-actions .link, .calm-actions .btn.small { min-height: 44px; } }
+.calm-use input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.calm-note { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); border-left: 4px solid var(--muted); font-size: 13.5px; }
+.calm-note[data-kind="ok"] { border-left-color: var(--calm); }
+.calm-note[data-kind="warn"] { border-left-color: var(--mid-fill); }
+.b-vs { margin-top: -4px; }
 .g-val.g-val-b { stroke: url(#bgg); }
 .b-basis { margin: 0 0 8px; text-align: center; }
 .state.is-idle { font-size: 28px; line-height: 1.3; }
