@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.log
+
+# rebuilt by `python -m src.train` (models are pickles that can break across library versions)
+backend/data/
+backend/models/

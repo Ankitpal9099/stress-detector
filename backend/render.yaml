@@ -1,0 +1,14 @@
+# Render Blueprint for the API. The model is trained during the build (about a minute on demo data).
+# PyTorch is not installed here, so /gradcam answers 501 and the replay has no deep-model line.
+# After the frontend is online, set CORS_ORIGINS to its address (for example https://my-site.netlify.app).
+services:
+  - type: web
+    name: stress-detector-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python -m src.train && python -m src.explain
+    startCommand: uvicorn api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: CORS_ORIGINS
+        value: "*"

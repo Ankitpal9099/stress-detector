@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stress Level Detector</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230f766e'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Stress Level Detector</h1>
+    <p class="muted">Screening aid for learning purposes. Not a medical diagnosis.</p>
+    <div id="banner" class="banner warn" hidden></div>
+    <div id="error" class="banner error" hidden></div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="live">Live check</button>
+    <button class="tab" data-tab="replay">Session replay</button>
+    <button class="tab" data-tab="model">Model and data</button>
+  </nav>
+
+  <main>
+    <!-- Live check -->
+    <section id="tab-live" class="panel active">
+     <div id="live-body" hidden>  <!-- shown once the API has answered -->
+      <div class="grid2">
+        <div>
+          <label class="field">Start from a typical window of...
+            <select id="preset"></select>
+          </label>
+          <div id="sliders" class="sliders"></div>
+        </div>
+        <div class="card" id="result">
+          <div class="label">Predicted state</div>
+          <div id="pred-name" class="big">...</div>
+          <div id="pred-conf" class="muted"></div>
+          <div class="label spaced">Stress probability</div>
+          <div class="bar"><div id="stress-bar" class="fill stress"></div></div>
+          <div id="stress-pct" class="muted"></div>
+          <div id="proba-bars" class="spaced"></div>
+          <div id="advice" class="advice"></div>
+        </div>
+      </div>
+      <h2 id="why-title">Why this prediction?</h2>
+      <p class="muted">Red bars push the prediction toward this state, blue bars push away (SHAP values).</p>
+      <div class="image-box"><img id="shap-img" alt="SHAP explanation of the prediction"></div>
+     </div>
+    </section>
+
+    <!-- Session replay -->
+    <section id="tab-replay" class="panel">
+      <p>Replay a recorded session window by window, like a live feed from a wearable.</p>
+      <div class="row">
+        <label class="field">Subject <select id="subject"></select></label>
+        <button id="play" class="btn">Play</button>
+      </div>
+      <label class="field">Position in session: <span id="step-label"></span>
+        <input id="step" type="range" min="1" max="1" value="1">
+      </label>
+      <canvas id="chart" height="280"></canvas>
+      <div id="legend" class="legend"></div>
+      <p class="muted">This subject was part of the training data, so the replay is a visual demo, not an accuracy test.
+        Real accuracy is on the Model tab (subject-wise cross-validation).</p>
+
+      <div id="gradcam-box" hidden>
+        <h2>Where did the raw-signal model look? (Grad-CAM)</h2>
+        <label class="field">Explain which class? <select id="cam-class"></select></label>
+        <div class="image-box"><img id="cam-img" alt="Grad-CAM of the selected window"></div>
+        <p class="muted">Red bands mark the seconds that pushed the model toward the explained class. It shows when the
+          model looked, not which signal it relied on. Move the Window slider to explain a different window.</p>
+      </div>
+    </section>
+
+    <!-- Model and data -->
+    <section id="tab-model" class="panel">
+      <div id="metrics" class="metrics"></div>
+      <p id="dataset-line" class="muted"></p>
+      <table id="results-table">
+        <thead><tr><th>Model</th><th>Accuracy</th><th>Macro F1</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="muted">All models use the same subject-wise cross-validation (each fold is tested on people the model never saw).</p>
+      <div id="reports" class="reports"></div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

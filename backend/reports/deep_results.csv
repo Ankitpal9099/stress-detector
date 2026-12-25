@@ -1,0 +1,3 @@
+model,accuracy,macro_f1
+"CNN-LSTM (PyTorch, raw signal)",0.7739583333333333,0.7246389376165153
+"1D-CNN (PyTorch, raw signal)",0.7729166666666667,0.7418603549862732
