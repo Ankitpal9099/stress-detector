@@ -19,6 +19,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="style.css">
   <script src="theme.js"></script>
 </head>
@@ -38,6 +39,7 @@
     </div>
     <div class="top-actions">
       <span id="status" class="status" data-state="connecting" role="status"><i></i><span id="status-text">Connecting</span></span>
+      <button id="install" class="btn ghost small" type="button" hidden>Install app</button>
       <button id="theme" class="icon-btn" type="button" aria-label="Switch to dark theme" title="Switch theme">
         <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
         <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg>
@@ -100,8 +102,8 @@
               <span id="cue-text" class="cue-text"></span>
             </div>
             <div id="sliders"></div>
-            <button id="mini" class="mini" type="button" data-tone="calm" aria-label="Jump to the full result">
-              <span id="mini-state" class="mini-state">...</span><span id="mini-pct" class="mini-pct"></span><span class="mini-go">Details</span>
+            <button id="mini" class="mini" type="button" data-tone="calm">
+              <span id="mini-state" class="mini-state">...</span><span id="mini-pct" class="mini-pct"></span><span class="mini-go">Details<span class="sr-only">, jump to the full result</span></span>
             </button>
           </div>
 
@@ -333,5 +335,6 @@
   <script src="hrv.js"></script>
   <script src="app.js"></script>
   <script src="band.js"></script>
+  <script src="pwa.js"></script>
 </body>
 </html>

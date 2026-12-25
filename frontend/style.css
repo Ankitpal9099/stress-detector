@@ -52,7 +52,7 @@ h1 { font: 600 28px/1.1 var(--serif); letter-spacing: -.015em; }
 .status { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 13px; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .status[data-state="online"] i { background: var(--calm); }
-.status[data-state="offline"] i { background: var(--high); }
+.status[data-state="offline"] i, .status[data-state="nonet"] i { background: var(--high); }
 .status[data-state="waking"] i, .status[data-state="connecting"] i { background: var(--mid); animation: blink 1.3s ease-in-out infinite; }
 @keyframes blink { 50% { opacity: .25; } }
 .icon-btn { display: inline-grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); cursor: pointer; }

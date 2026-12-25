@@ -73,7 +73,7 @@ function setStatus(state) {
   if (s.dataset.state === state) return;
   s.dataset.state = state;
   $("status-text").textContent =
-    { connecting: "Connecting", waking: "Waking up", online: "Backend online", offline: "Backend offline" }[state];
+    { connecting: "Connecting", waking: "Waking up", online: "Backend online", offline: "Backend offline", nonet: "No internet" }[state];
 }
 
 // One error per source (predict, the SHAP image, replay...), so a call that works cannot hide another one's failure.
@@ -967,8 +967,12 @@ async function initModel() {
 const REVEAL_AFTER_MS = 2500;    // show the waking screen only if the answer is slow
 const GIVE_UP_AFTER_MS = 150000;
 
+const WAKE_TEXT = $("wake-text").textContent;
 function updateWake(t0) {
   const s = Math.floor((performance.now() - t0) / 1000);
+  const offline = navigator.onLine === false;   // no internet is not the same as a sleeping server
+  $("wake-title").textContent = offline ? "You are offline" : "Waking up the server";
+  $("wake-text").textContent = offline ? "This device has no internet connection right now. The page opens by itself once it is back." : WAKE_TEXT;
   $("wake-elapsed").textContent = `Waited ${s} s`;
   $("wake-fill").style.width = Math.min(95, (s / 60) * 100) + "%";
   $("wake-fill").parentElement.setAttribute("aria-valuenow", String(Math.min(95, Math.round((s / 60) * 100))));
@@ -989,7 +993,7 @@ async function connect() {
         return true;
       } catch (e) {
         lastError = e;
-        setStatus("waking");
+        setStatus(navigator.onLine === false ? "nonet" : "waking");
         await sleep(attempt < 3 ? 2000 : 4000);
       }
     }
@@ -997,11 +1001,16 @@ async function connect() {
     clearTimeout(reveal);
     clearInterval(tick);
   }
-  setStatus("offline");
+  setStatus(navigator.onLine === false ? "nonet" : "offline");
   $("wake").hidden = false;
-  $("wake-title").textContent = "The server did not answer";
-  $("wake-text").textContent = "It may still be starting. Try again in a minute. " +
-    (lastError ? `Last error: ${lastError.message}` : "");
+  if (navigator.onLine === false) {
+    $("wake-title").textContent = "You are offline";
+    $("wake-text").textContent = "This device has no internet connection. Connect to the internet, then press Try again.";
+  } else {
+    $("wake-title").textContent = "The server did not answer";
+    $("wake-text").textContent = "It may still be starting. Try again in a minute. " +
+      (lastError ? `Last error: ${lastError.message}` : "");
+  }
   $("wake-fill").style.width = "0%";
   $("wake-elapsed").textContent = "";
   $("wake-retry").hidden = false;

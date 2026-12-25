@@ -13,6 +13,7 @@ Other things it does:
 - A "waking up the server" screen. On a free host the backend sleeps when idle, so the first visit can take up to a minute. The page retries by itself and opens when the server answers.
 - Works with a keyboard and a screen reader (labelled sliders, tab arrows, live announcements of the result). Respects "reduce motion". Layout works from phone width up.
 - Strict Content-Security-Policy: no inline scripts or styles, all server text is inserted as plain text.
+- Installable as an app (see below).
 
 ## Run it
 
@@ -47,11 +48,24 @@ app.js       talks to the API, draws the gauge, ECG, charts and replay
 hrv.js       heart maths with no page code: Bluetooth packet parser, beat cleaning, the 4 features, a simulated band
 band.js      the Heart band tab: Bluetooth, simulator, live chart, meter
 config.js    the one setting: where the API lives
+manifest.json, icon-192.png, icon-512.png, icon-maskable-512.png   what makes the site installable (name, colours, icons)
+sw.js        small service worker: keeps a copy of the page files so the app opens with no network
+pwa.js       registers the service worker and shows the "Install app" button when the browser offers it
 favicon.svg, apple-touch-icon.png   tab and home-screen icons
 og.png       1200x630 picture shown when the link is shared in a chat app
 ```
 
 The `og:image` address in `index.html` is absolute (chat apps need that). If you host the site somewhere else, change it to your own address.
+
+## Install it as an app
+
+On Android (Chrome or Edge) and on desktop Chrome or Edge, an **Install app** button appears in the header once the browser says the site can be installed. It can also be added from the browser menu (**Add to Home screen** or **Install app**). The installed app opens in its own window with its own icon.
+
+- Web Bluetooth works in the installed app on Android, the same as in the browser tab.
+- The service worker is network first: while online, the newest files are always used, so a new deploy shows up on the next open. The saved copy is only used when the network fails. Only this site's own files are saved; nothing from the API is.
+- With no network the page still opens, then says "You are offline" and opens by itself when the connection returns. Predictions and the Heart band still need the backend, so they do not work offline.
+- It needs https (or localhost). On iPhone, Safari can add the page to the Home screen but has no Install button and no Web Bluetooth.
+- Checked in headless Edge: the manifest, icon files, Edge's own installability report, the install button, an offline start with the web server switched off, and that a changed file is served at once. Not checked: a real Android phone, and the install dialog itself (it is the browser's own).
 
 ## Tests
 
