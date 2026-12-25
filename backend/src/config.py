@@ -13,6 +13,8 @@ FEATURES_CSV = DATA_DIR / "features.csv"
 DATASET_INFO = DATA_DIR / "dataset_info.json"
 MODEL_PATH = MODEL_DIR / "best_model.joblib"
 META_PATH = MODEL_DIR / "meta.json"
+HEART_MODEL_PATH = MODEL_DIR / "heart_model.joblib"   # second model that only sees heart signals
+HEART_META_PATH = MODEL_DIR / "heart_meta.json"
 
 # Deep learning stage: raw signal windows, shape (windows, channels, samples)
 WINDOW_S = 60  # seconds per window, for features and raw windows alike
@@ -38,6 +40,8 @@ FEATURES = {
     "movement": "Movement intensity (g)",
 }
 FEATURE_COLUMNS = list(FEATURES)
+# what a Bluetooth heart-rate band can measure: heart rate and heart rate variability (needs beat-to-beat intervals)
+HEART_FEATURES = ["hr_mean", "hr_std", "rmssd", "sdnn"]
 
 
 def ensure_dirs():

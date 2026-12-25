@@ -41,6 +41,45 @@ def test_predict_returns_probabilities(client, meta):
         assert body["predicted"] == "High" and body["stress_probability"] > 0.5
 
 
+def heart_window(meta, name):
+    return {f: meta["class_medians"][name][f] for f in config.HEART_FEATURES}
+
+
+def test_heart_model_is_listed_in_meta(meta):
+    heart = meta["heart"]
+    assert heart["available"] is True and heart["features"] == config.HEART_FEATURES
+    assert 0.5 < heart["cv_accuracy"] <= 1 and 0 < heart["cv_macro_f1"] <= 1
+
+
+def test_predict_heart_orders_typical_windows(client, meta):
+    low = client.post("/predict_heart", json={"features": heart_window(meta, "Low")}).json()
+    high = client.post("/predict_heart", json={"features": heart_window(meta, "High")}).json()
+    assert low["model"] == high["model"] == "heart"
+    assert abs(sum(high["probabilities"].values()) - 1) < 1e-6
+    assert low["stress_probability"] < 0.5 < high["stress_probability"]
+    if meta["dataset"] == "synthetic":
+        assert low["predicted"] == "Low" and high["predicted"] == "High"
+
+
+def test_predict_heart_needs_the_four_heart_features(client, meta):
+    features = heart_window(meta, "High")
+    features.pop("rmssd")
+    r = client.post("/predict_heart", json={"features": features})
+    assert r.status_code == 422 and "rmssd" in r.json()["detail"]
+    full = dict(meta["class_medians"]["High"])  # all 11 features are fine too: extra ones are ignored
+    assert client.post("/predict_heart", json={"features": full}).status_code == 200
+
+
+def test_predict_heart_says_501_without_the_model(client, meta):
+    saved = api.STATE["heart"]
+    api.STATE["heart"] = None
+    try:
+        assert client.post("/predict_heart", json={"features": heart_window(meta, "Low")}).status_code == 501
+        assert client.get("/meta").json()["heart"] == {"available": False}
+    finally:
+        api.STATE["heart"] = saved
+
+
 def test_predict_rejects_missing_feature(client, meta):
     features = dict(meta["class_medians"][meta["stress_class"]])
     features.pop("hr_mean")

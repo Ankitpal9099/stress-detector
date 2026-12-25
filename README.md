@@ -34,6 +34,15 @@ Open http://localhost:5173 (API docs: http://localhost:8000/docs).
 
 Details: `backend/README.md` and `frontend/README.md`.
 
+## Tests
+
+```powershell
+cd backend
+python -m pytest -q        # API and model tests (needs `python -m src.train` first)
+cd ..
+node --test tests/         # heart maths of the Heart band tab (Node 18 or newer)
+```
+
 ## Demo data
 
 The model trains on synthetic data until you add the real WESAD dataset (see the backend README), so predictions and scores are illustrative. This is a learning project, not a medical device.

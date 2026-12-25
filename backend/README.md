@@ -31,8 +31,9 @@ Restart `uvicorn` afterwards. `/meta` then reports `deep.available = true`, and 
 | Method | Path | What it returns |
 |---|---|---|
 | GET | `/health` | `{"status": "ok", "model_loaded": true}` |
-| GET | `/meta` | classes, the 11 features with slider ranges, typical windows per class, model scores |
+| GET | `/meta` | classes, the 11 features with slider ranges, typical windows per class, model scores, and the heart-only model's score (`heart`) |
 | POST | `/predict` | `{"features": {...}}` gives class probabilities and the stress probability |
+| POST | `/predict_heart` | `{"features": {"hr_mean", "hr_std", "rmssd", "sdnn"}}` gives the same answer from heart rate and HRV only, for a Bluetooth heart-rate band (501 if that model was not trained) |
 | POST | `/explain` | same body, returns a PNG SHAP waterfall (optional `class_name`) |
 | GET | `/subjects` | recorded subjects |
 | GET | `/replay/{subject}` | stress probability per window, plus the deep model curve if available |

@@ -24,8 +24,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
-from .config import (DATASET_INFO, FEATURE_COLUMNS, FEATURES, FEATURES_CSV, META_PATH,
-                     MODEL_PATH, REPORT_DIR, ensure_dirs)
+from .config import (DATASET_INFO, FEATURE_COLUMNS, FEATURES, FEATURES_CSV, HEART_FEATURES, HEART_META_PATH,
+                     HEART_MODEL_PATH, META_PATH, MODEL_PATH, REPORT_DIR, ensure_dirs)
 
 SEED = 42
 BASELINE = "Majority-class baseline"
@@ -51,6 +51,22 @@ def load_data():
         from .synthetic_data import build
         build()
     return pd.read_csv(FEATURES_CSV), json.loads(DATASET_INFO.read_text())
+
+
+def train_heart(df, groups, cv):
+    """A smaller model that only sees heart rate and HRV, the signals a Bluetooth heart-rate band can give.
+
+    It is weaker than the 11-signal model (it has less to go on), and its score is reported on its own.
+    """
+    X, y = df[HEART_FEATURES], df["label"].to_numpy()
+    model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000))
+    pred = cross_val_predict(model, X, y, groups=groups, cv=cv)
+    acc, f1 = accuracy_score(y, pred), f1_score(y, pred, average="macro")
+    joblib.dump(model.fit(X, y), HEART_MODEL_PATH)
+    HEART_META_PATH.write_text(json.dumps({
+        "model": "Logistic Regression (heart signals only)", "features": HEART_FEATURES,
+        "cv_accuracy": float(acc), "cv_macro_f1": float(f1)}, indent=2))
+    print(f"Heart-only model ({', '.join(HEART_FEATURES)}): accuracy {acc:.3f}, macro F1 {f1:.3f}")
 
 
 def main():
@@ -109,6 +125,7 @@ def main():
     }
     META_PATH.write_text(json.dumps(meta, indent=2))
     print(f"Saved model to {MODEL_PATH.name}, metadata to {META_PATH.name}, plots to reports/")
+    train_heart(df, groups, cv)
 
 
 if __name__ == "__main__":

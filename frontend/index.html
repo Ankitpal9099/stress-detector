@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Demo that estimates stress from 60 seconds of wearable signals and shows why, using SHAP explanations.">
+  <meta name="description" content="Demo that estimates stress from 60 seconds of wearable signals, live from a Bluetooth heart-rate band, and shows why.">
   <title>Stress Level Detector</title>
   <meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e1a1d" media="(prefers-color-scheme: dark)">
@@ -70,9 +70,10 @@
   <div id="app" hidden>
     <div class="wrap">
       <div class="tabs" role="tablist" aria-label="Sections">
-        <button class="tab active" id="t-live" role="tab" aria-selected="true" aria-controls="tab-live" data-tab="live" type="button">Live check</button>
-        <button class="tab" id="t-replay" role="tab" aria-selected="false" aria-controls="tab-replay" data-tab="replay" tabindex="-1" type="button">Session replay</button>
-        <button class="tab" id="t-model" role="tab" aria-selected="false" aria-controls="tab-model" data-tab="model" tabindex="-1" type="button">Model and data</button>
+        <button class="tab active" id="t-live" role="tab" aria-selected="true" aria-controls="tab-live" data-tab="live" type="button"><span class="t-long">Live check</span><span class="t-short">Live</span></button>
+        <button class="tab" id="t-band" role="tab" aria-selected="false" aria-controls="tab-band" data-tab="band" tabindex="-1" type="button"><span class="t-long">Heart band</span><span class="t-short">Band</span></button>
+        <button class="tab" id="t-replay" role="tab" aria-selected="false" aria-controls="tab-replay" data-tab="replay" tabindex="-1" type="button"><span class="t-long">Session replay</span><span class="t-short">Replay</span></button>
+        <button class="tab" id="t-model" role="tab" aria-selected="false" aria-controls="tab-model" data-tab="model" tabindex="-1" type="button"><span class="t-long">Model and data</span><span class="t-short">Model</span></button>
       </div>
     </div>
 
@@ -152,6 +153,90 @@
         </section>
       </section>
 
+      <!-- Heart band -->
+      <section id="tab-band" class="panel" role="tabpanel" aria-labelledby="t-band" hidden>
+        <p class="lead">Connect a Bluetooth heart-rate band and watch the stress meter follow your own heartbeat. It looks at your last 60 seconds, so it reacts with a short delay.</p>
+        <div class="live-grid">
+          <div class="band-main">
+            <section class="card band-connect" aria-labelledby="band-title">
+              <h2 id="band-title">Heart-rate band</h2>
+              <div class="band-actions">
+                <button id="band-connect" class="btn" type="button">Connect Bluetooth band</button>
+                <button id="band-sim" class="btn ghost" type="button">Try a simulated band</button>
+                <button id="band-stop" class="btn ghost" type="button" hidden>Disconnect</button>
+              </div>
+              <p id="band-support" class="hint band-support" hidden></p>
+              <div class="band-more"><button id="band-all" class="link" type="button">Band not in the list? Show all Bluetooth devices</button></div>
+              <div id="band-simbox" class="band-simbox" hidden>
+                <span id="band-sim-label" class="fine">Pretend the person is</span>
+                <div id="band-sim-states" class="seg" role="group" aria-labelledby="band-sim-label"></div>
+                <span class="fine">The heartbeat eases toward it in about 15 seconds. The meter follows within a minute.</span>
+              </div>
+              <p id="band-msg" class="band-msg" role="status" data-kind="info">Not connected.</p>
+              <p class="fine">Needs a band that sends the time between beats. Many chest straps do; many wrist watches send only the heart rate.</p>
+            </section>
+
+            <section class="card band-live" aria-labelledby="band-live-title">
+              <h2 id="band-live-title" class="sr-only">Live heart rate</h2>
+              <div class="band-hrline">
+                <span id="band-pulse" class="pulse" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></span>
+                <b id="b-hr" class="band-hr-num empty">--</b><span class="band-unit">bpm</span>
+                <span id="band-badge" class="badge" hidden></span>
+              </div>
+              <canvas id="band-hr" class="band-chart" height="150" role="img" aria-label="Heart rate over the last 3 minutes"></canvas>
+              <div class="stats band-stats">
+                <div class="stat"><span class="label">HRV (RMSSD)</span><b id="b-rmssd">--</b><span class="sub">ms, last minute</span></div>
+                <div class="stat"><span class="label">Beats counted</span><b id="b-beats">0</b><span class="sub">in the last minute</span></div>
+                <div class="stat"><span class="label">Data collected</span><b id="b-span">0 s</b><span id="b-span-sub" class="sub">30 s needed for the first reading</span></div>
+              </div>
+            </section>
+          </div>
+
+          <aside id="band-result" class="card result" aria-labelledby="b-res-title" data-tone="neutral">
+            <h2 id="b-res-title" class="sr-only">Stress reading from the band</h2>
+            <div class="gauge-wrap">
+              <svg id="b-gauge" class="gauge" viewBox="0 0 200 108" role="img" aria-label="Stress meter from the band">
+                <defs>
+                  <linearGradient id="bgg" gradientUnits="userSpaceOnUse" x1="14" y1="0" x2="186" y2="0">
+                    <stop offset="0" class="gs0"/><stop offset="0.5" class="gs1"/><stop offset="1" class="gs2"/>
+                  </linearGradient>
+                </defs>
+                <path id="bg-track" class="g-track" d="M14 100A86 86 0 0 1 186 100"/>
+                <path id="bg-val" class="g-val g-val-b" d="M14 100A86 86 0 0 1 186 100"/>
+                <circle id="bg-knob" class="g-knob" r="7" cx="14" cy="100"/>
+              </svg>
+              <div class="gauge-read">
+                <div id="b-state" class="state is-idle">No reading</div>
+                <div id="b-conf" class="conf"></div>
+              </div>
+            </div>
+            <div id="b-zones" class="zones" aria-hidden="true"></div>
+            <p id="b-basis" class="fine b-basis">Your reading appears after 30 seconds of heartbeats.</p>
+            <div id="b-probs" class="probs"></div>
+            <div id="b-advice" class="advice"></div>
+            <div class="history">
+              <div class="history-head"><span>Stress meter over time</span></div>
+              <svg id="b-spark" class="spark" viewBox="0 0 240 48" role="img" aria-label="Stress meter over the last minutes"></svg>
+            </div>
+          </aside>
+        </div>
+
+        <p id="band-model-note" class="hint"></p>
+        <details class="glossary">
+          <summary>How does this work, and how far can I trust it?</summary>
+          <dl>
+            <dt>What happens to my heartbeats</dt>
+            <dd>Your band sends each heartbeat to this page over Bluetooth. The page keeps the last 60 seconds and works out four numbers: average heart rate, how much it moves around, and two HRV scores (RMSSD and SDNN). Every 5 seconds it sends only those four numbers to the server and gets the reading back. Heartbeats are not saved anywhere.</dd>
+            <dt>How far can I trust it?</dt>
+            <dd>Not far yet. The model learned from made-up demo data and sees only four heart numbers, so this is a demonstration, not a measurement of your stress. Everyone has a different resting heart rate and HRV, and coffee, exercise, poor sleep or a loose strap change them too.</dd>
+            <dt>What if my band only sends heart rate?</dt>
+            <dd>HRV needs the time between beats. If the band does not send it, the page still shows your heart rate but cannot give a stress reading.</dd>
+            <dt>Which browsers work?</dt>
+            <dd>Bluetooth in the browser works in Chrome and Edge on Windows, Mac, Linux and Android. Safari, Firefox and iPhones do not support it; the simulated band works everywhere.</dd>
+          </dl>
+        </details>
+      </section>
+
       <!-- Session replay -->
       <section id="tab-replay" class="panel" role="tabpanel" aria-labelledby="t-replay" hidden>
         <p class="lead">Replay a recorded session window by window, like a live feed from a wearable.</p>
@@ -217,6 +302,8 @@
             <dd>The data is split by person. The model is tested on people it never trained on, otherwise it could just recognise a person instead of stress.</dd>
             <dt>Stress meter (Live check)</dt>
             <dd>One position that blends the three class probabilities: all Low sits at the left end, all High at the right end, and a confident Medium sits in the middle.</dd>
+            <dt>HRV, RMSSD and SDNN (Heart band)</dt>
+            <dd>Heart rate variability is how much the time between heartbeats changes. RMSSD looks at beat-to-beat changes, SDNN at the overall spread. Both usually go down when the body is under stress.</dd>
             <dt>Majority baseline</dt>
             <dd>A model that always guesses the most common class. Anything useful must beat it.</dd>
           </dl>
@@ -243,6 +330,8 @@
   <div id="sr-live" class="sr-only" aria-live="polite"></div>
 
   <script src="config.js"></script>
+  <script src="hrv.js"></script>
   <script src="app.js"></script>
+  <script src="band.js"></script>
 </body>
 </html>

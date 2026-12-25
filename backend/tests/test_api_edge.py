@@ -77,6 +77,20 @@ def test_non_finite_or_non_numeric_values_are_rejected(client, sample, bad):
         assert r.status_code == (200 if bad == "true" else 422), (path, bad, r.status_code, r.text[:200])
 
 
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", "-Infinity", "null", '"1.5x"'])
+def test_predict_heart_rejects_non_finite_values(client, sample, bad):
+    fields = ", ".join(f'"{k}": {v}' for k, v in sample.items() if k in ("hr_std", "rmssd", "sdnn"))
+    r = client.post("/predict_heart", content=f'{{"features": {{{fields}, "hr_mean": {bad}}}}}', headers=JSON_HEADERS)
+    assert r.status_code == 422, (bad, r.status_code, r.text[:200])
+
+
+def test_predict_heart_extreme_values_still_give_valid_probabilities(client, sample):
+    for v in (-1e6, 0.0, 1e6):
+        r = client.post("/predict_heart", json=with_value(sample, hr_mean=v, rmssd=v))
+        assert r.status_code == 200
+        assert sum(r.json()["probabilities"].values()) == pytest.approx(1.0)
+
+
 def test_extra_features_are_ignored(client, sample):
     r = client.post("/predict", json=with_value(sample, not_a_feature=1.0))
     assert r.status_code == 200

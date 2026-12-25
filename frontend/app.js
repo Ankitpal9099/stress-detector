@@ -185,6 +185,7 @@ function selectTab(name, focus) {
   });
   if (!meta) return;
   if (name === "live") { ecgDraw(); }
+  if (name === "band") initBand();
   if (name === "replay") initReplay();
   if (name === "model") initModel();
 }

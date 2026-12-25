@@ -6,6 +6,7 @@ Interactive docs:                    http://localhost:8000/docs
   GET  /health                liveness check
   GET  /meta                  classes, features with slider ranges, model info
   POST /predict               features -> class probabilities
+  POST /predict_heart         the 4 heart features -> class probabilities (for a Bluetooth heart-rate band)
   POST /explain               features -> PNG SHAP waterfall (why this prediction)
   GET  /subjects              recorded subjects for the replay
   GET  /replay/{subject}      stress probability per window (feature model, plus deep model if present)
@@ -59,6 +60,13 @@ def load_deep(dataset):
             "subjects": raw["subject"], "t": raw["t"], "X": raw["X"]}
 
 
+def load_heart():
+    """The heart-signals-only model, or None if it has not been trained (older `python -m src.train` runs)."""
+    if not (config.HEART_MODEL_PATH.exists() and config.HEART_META_PATH.exists()):
+        return None
+    return {"model": joblib.load(config.HEART_MODEL_PATH), "meta": json.loads(config.HEART_META_PATH.read_text())}
+
+
 @asynccontextmanager
 async def lifespan(app):
     STATE.clear()
@@ -68,7 +76,7 @@ async def lifespan(app):
         df = pd.read_csv(config.FEATURES_CSV)
         background = df[config.FEATURE_COLUMNS].sample(min(100, len(df)), random_state=0)
         STATE.update(model=model, meta=meta, df=df, explainer=build_explainer(model, background),
-                     deep=load_deep(meta["dataset"]))
+                     deep=load_deep(meta["dataset"]), heart=load_heart())
     yield
 
 
@@ -82,20 +90,34 @@ class Window(BaseModel):
     class_name: str | None = None  # which class to explain; default = the predicted one
 
 
+class HeartWindow(BaseModel):
+    features: dict[str, float]  # at least hr_mean, hr_std, rmssd, sdnn (extra keys are ignored)
+
+
 def ready():
     if not STATE:
         raise HTTPException(503, "No trained model yet. Run: python -m src.train")
     return STATE
 
 
-def to_frame(features):
-    missing = [f for f in config.FEATURE_COLUMNS if f not in features]
+def to_frame(features, columns=None):
+    columns = columns or config.FEATURE_COLUMNS
+    missing = [f for f in columns if f not in features]
     if missing:
         raise HTTPException(422, f"Missing features: {', '.join(missing)}")
-    not_finite = [f for f in config.FEATURE_COLUMNS if not math.isfinite(features[f])]  # NaN / Infinity
+    not_finite = [f for f in columns if not math.isfinite(features[f])]  # NaN / Infinity
     if not_finite:
         raise HTTPException(422, f"Features must be finite numbers: {', '.join(not_finite)}")
-    return pd.DataFrame([{f: features[f] for f in config.FEATURE_COLUMNS}])
+    return pd.DataFrame([{f: features[f] for f in columns}])
+
+
+def summarize(proba, meta):
+    """Class probabilities -> the answer shape shared by /predict and /predict_heart."""
+    names, stress = meta["class_names"], meta["stress_class"]
+    pred = int(np.argmax(proba))
+    return {"predicted": names[pred], "confidence": float(proba[pred]),
+            "stress_probability": float(proba[stress]),
+            "probabilities": {n: float(p) for n, p in zip(names, proba)}}
 
 
 def class_index(names, name):
@@ -133,23 +155,33 @@ def get_meta():
     deep = {"available": s["deep"] is not None}
     if s["deep"] is not None and config.DEEP_META_PATH.exists():
         deep.update(json.loads(config.DEEP_META_PATH.read_text()))
+    heart = {"available": s.get("heart") is not None}
+    if heart["available"]:
+        hm = s["heart"]["meta"]
+        heart.update({k: hm[k] for k in ("model", "features", "cv_accuracy", "cv_macro_f1")})
     return {
         "dataset": m["dataset"], "class_names": names, "stress_class": names[m["stress_class"]],
         "best_model": m["best_model"], "cv_accuracy": m["cv_accuracy"], "cv_macro_f1": m["cv_macro_f1"],
         "n_windows": m["n_windows"], "n_subjects": m["n_subjects"], "features": specs,
         "class_medians": {names[int(k)]: v for k, v in m["class_medians"].items()}, "deep": deep,
+        "heart": heart,
     }
 
 
 @app.post("/predict")
 def predict(body: Window):
     s = ready()
-    proba = s["model"].predict_proba(to_frame(body.features))[0]
-    names, stress = s["meta"]["class_names"], s["meta"]["stress_class"]
-    pred = int(np.argmax(proba))
-    return {"predicted": names[pred], "confidence": float(proba[pred]),
-            "stress_probability": float(proba[stress]),
-            "probabilities": {n: float(p) for n, p in zip(names, proba)}}
+    return summarize(s["model"].predict_proba(to_frame(body.features))[0], s["meta"])
+
+
+@app.post("/predict_heart")
+def predict_heart(body: HeartWindow):
+    """Same answer as /predict, from heart rate and HRV only (what a Bluetooth heart-rate band measures)."""
+    s = ready()
+    if s.get("heart") is None:
+        raise HTTPException(501, "The heart-only model is not available on this server. Run: python -m src.train")
+    x = to_frame(body.features, config.HEART_FEATURES)
+    return {**summarize(s["heart"]["model"].predict_proba(x)[0], s["meta"]), "model": "heart"}
 
 
 @app.post("/explain")
